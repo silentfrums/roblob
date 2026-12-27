@@ -20,4 +20,9 @@ This is a Roblox bootstrapper with new features, including:
 
 and more coming
 
+
+
+
+Based on Fishstrap and Bloxstrap
+
 </div>
