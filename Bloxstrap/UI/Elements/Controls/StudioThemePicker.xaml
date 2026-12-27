@@ -1,0 +1,90 @@
+<UserControl x:Class="Bloxstrap.UI.Elements.Controls.StudioThemePicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:Bloxstrap.UI.Elements.Controls">
+    <UserControl.Resources>
+        <Style x:Key="ColorTile" TargetType="ToggleButton">
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Margin" Value="3" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid>
+                            <Border x:Name="Ring" CornerRadius="16" BorderThickness="2" BorderBrush="Transparent" />
+                            <ui:JellyBorder x:Name="Face" Margin="3" CornerRadius="10" OwnColor="True" Background="{Binding Swatch}">
+                                <TextBlock Text="{Binding Name}" Margin="9,0,24,0" VerticalAlignment="Center" FontSize="12" FontWeight="Medium" Foreground="White" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity=".6" /></TextBlock.Effect>
+                                </TextBlock>
+                            </ui:JellyBorder>
+                            <Border x:Name="Tick" Width="18" Height="18" Margin="0,0,9,0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="9" BorderBrush="#B0FFFFFF" BorderThickness="1" Background="#30000000">
+                                <Path x:Name="Mark" Data="M 0,4 L 3.2,7.2 L 9,0.6" Stroke="#1B1B1B" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <Setter TargetName="Tick" Property="Background" Value="White" />
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Small" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <TextBlock Text="What theme on Roblox Studio?" FontSize="16" FontWeight="Medium" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        <TextBlock Text="{Binding Hint}" Margin="0,2,0,8" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" />
+
+        <controls:StudioThemePreview />
+
+        <ItemsControl ItemsSource="{Binding Choices, Mode=OneTime}" Margin="-3,8,-3,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate><ToggleButton Style="{StaticResource ColorTile}" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <DockPanel Margin="0,10,0,0" Visibility="{Binding GradientVisibility}">
+            <TextBlock Text="Gradient speed" Width="110" Style="{StaticResource Small}" />
+            <TextBlock Text="{Binding SpeedText}" Width="42" DockPanel.Dock="Right" TextAlignment="Right" Style="{StaticResource Small}" />
+            <Slider Minimum="0" Maximum="4" TickFrequency=".25" IsSnapToTickEnabled="True" Value="{Binding Speed, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Gradient speed" />
+        </DockPanel>
+
+        <StackPanel Visibility="{Binding BrightnessVisibility}">
+            <TextBlock Text="Brightness" Margin="0,10,0,2" Style="{StaticResource Small}" />
+            <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Selected, Mode=OneTime}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Height="30">
+                                <Border Width="14" Height="14" CornerRadius="7" Background="{Binding Swatch}" />
+                                <TextBlock Text="{Binding Name}" Width="88" Margin="8,0,0,0" Style="{StaticResource Small}" />
+                                <TextBlock Text="{Binding BrightnessText}" Width="42" DockPanel.Dock="Right" TextAlignment="Right" Style="{StaticResource Small}" />
+                                <Slider Minimum="40" Maximum="220" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding Brightness, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </StackPanel>
+
+        <DockPanel Margin="0,10,0,0">
+            <TextBlock Text="Icons and scripts, next time Studio opens" DockPanel.Dock="Left" Style="{StaticResource Small}" />
+            <controls:StudioIconRow Height="20" HorizontalAlignment="Right" Stretch="Uniform" />
+        </DockPanel>
+
+        <controls:StudioCodePreview Margin="0,8,0,0" />
+
+        <CheckBox Margin="0,10,0,0" IsChecked="{Binding Remember, Mode=TwoWay}" Content="Remember my choice" />
+        <TextBlock Text="{Binding RememberText}" Margin="0,2,0,0" TextWrapping="Wrap" Style="{StaticResource Small}" />
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,65 @@
+<UserControl x:Class="Bloxstrap.UI.Elements.Controls.JellyColorPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:Bloxstrap.UI.Elements.Controls">
+    <UserControl.Resources>
+        <Style x:Key="Blob" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Ring" CornerRadius="17" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}" />
+                            <ui:JellyBorder Margin="3" CornerRadius="13" OwnColor="True" Background="{TemplateBinding Background}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </ui:JellyBorder>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="#B0FFFFFF" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <controls:OptionControl x:Name="Row" Header="Jelly color" Description="Pick the color of the jelly in every Roblob window." />
+
+        <Grid x:Name="Fold" Height="0" Visibility="Collapsed">
+            <ui:Card x:Name="Panel" Margin="0,8,0,6" VerticalAlignment="Top">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <controls:JellyPad x:Name="AreaPad" Area="True" Height="222" AutomationProperties.Name="Saturation and brightness" />
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Color" FontSize="12" Margin="2,0,0,4" />
+                        <controls:JellyPad x:Name="HuePad" Height="22" Step="0.002778" AutomationProperties.Name="Color" />
+                        <DockPanel Margin="2,12,2,4"><TextBlock x:Name="SolidText" DockPanel.Dock="Right" FontSize="12" /><TextBlock Text="See-through to solid" FontSize="12" /></DockPanel>
+                        <controls:JellyPad x:Name="SolidPad" Height="22" AutomationProperties.Name="See-through to solid" />
+
+                        <DockPanel Margin="0,16,0,0">
+                            <ui:Button x:Name="FormatButton" Width="74" Click="OnFormat" ToolTip="Switch how the color is written" />
+                            <ui:Button x:Name="DropperButton" DockPanel.Dock="Right" Icon="Eyedropper24" Click="OnDropper" ToolTip="Pick a color from the screen" AutomationProperties.Name="Pick a color from the screen" />
+                            <ui:TextBox x:Name="Input" Margin="6,0,6,0" KeyDown="OnInputKey" LostKeyboardFocus="OnInputLeave" AutomationProperties.Name="Color as text" />
+                        </DockPanel>
+                        <TextBlock x:Name="Note" FontSize="12" Margin="2,8,0,0" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <ui:Button x:Name="SaveButton" Margin="0,0,10,0" Icon="Add24" Click="OnSave" ToolTip="Save this color" AutomationProperties.Name="Save this color" />
+                            <StackPanel x:Name="Saved" Orientation="Horizontal" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </ui:Card>
+        </Grid>
+    </StackPanel>
+</UserControl>

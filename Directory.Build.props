@@ -1,0 +1,7 @@
+<Project>
+  <!-- keeps folder names from ur pc out of the build -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/roblob/</PathMap>
+  </PropertyGroup>
+</Project>
