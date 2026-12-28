@@ -24,6 +24,7 @@ A Roblox launcher made of jelly, with extra features.
 - Custom shiftlock and camera control icons, with their own sizes
 - Gray sky (it's just an FFlag, but now it's one click)
 - Jelly menu in any color you want
+- Window Resizer uncapped for Roblox
 
 **Roblox Studio**
 - Custom color themes, with icons to match
