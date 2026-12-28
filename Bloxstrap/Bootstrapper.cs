@@ -66,6 +66,7 @@ namespace Bloxstrap
         private double _taskbarProgressMaximum;
         private long _totalDownloadedBytes = 0;
         private long _totalPackagedBytes = 0;
+        private long _lastProgress = 0;
         private bool _packageExtractionSuccess = true;
 
         private bool _mustUpgrade => App.LaunchSettings.ForceFlag.Active || App.State.Prop.ForceReinstall || String.IsNullOrEmpty(AppData.State.VersionGuid) || !File.Exists(AppData.ExecutablePath);
@@ -136,9 +137,16 @@ namespace Bloxstrap
                 Dialog.Message = message;
         }
 
-        private void UpdateProgressBar()
+        private void UpdateProgressBar(bool force = false)
         {
             if (Dialog is null)
+                return;
+
+            // 10 times a sec is plenty, more than that freezes the old windows
+            long now = Environment.TickCount64;
+            long last = Interlocked.Read(ref _lastProgress);
+
+            if (!force && (now - last < 100 || Interlocked.CompareExchange(ref _lastProgress, now, last) != last))
                 return;
 
             // update the download status
@@ -1176,6 +1184,24 @@ namespace Bloxstrap
         #endregion
 
         #region App Install
+        internal static bool UpdateNeeded(string current, string latest) => Utilities.CompareVersions(current, latest) == VersionComparison.LessThan;
+
+        internal static async Task DownloadUpdate(HttpClient client, string url, string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string partial = path + ".part";
+
+            // slow wifi needs way more than 30 secs
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            response.EnsureSuccessStatusCode();
+
+            await using (var fileStream = new FileStream(partial, FileMode.Create, FileAccess.Write))
+                await response.Content.CopyToAsync(fileStream, timeout.Token);
+
+            File.Move(partial, path, true);
+        }
+
         private async Task<bool> CheckForUpdates()
         {
             const string LOG_IDENT = "Bootstrapper::CheckForUpdates";
@@ -1196,10 +1222,7 @@ namespace Bloxstrap
             if (releaseInfo is null)
                 return false;
 
-            var versionComparison = Utilities.CompareVersions(App.Version, releaseInfo.TagName);
-
-            // check if we aren't using a deployed build, so we can update to one if a new version comes out
-            if (App.IsProductionBuild && versionComparison == VersionComparison.Equal || versionComparison == VersionComparison.GreaterThan)
+            if (!UpdateNeeded(App.Version, releaseInfo.TagName))
             {
                 App.Logger.WriteLine(LOG_IDENT, "No updates found");
                 return false;
@@ -1226,19 +1249,13 @@ namespace Bloxstrap
 #else
                 var asset = releaseInfo.Assets![0];
 
-                string downloadLocation = Path.Combine(Paths.TempUpdates, asset.Name);
-
-                Directory.CreateDirectory(Paths.TempUpdates);
+                // every version has the same file name so they each need a folder
+                string downloadLocation = Path.Combine(Paths.TempUpdates, version, asset.Name);
 
                 App.Logger.WriteLine(LOG_IDENT, $"Downloading {releaseInfo.TagName}...");
 
                 if (!File.Exists(downloadLocation))
-                {
-                    var response = await App.HttpClient.GetAsync(asset.BrowserDownloadUrl);
-
-                    await using var fileStream = new FileStream(downloadLocation, FileMode.OpenOrCreate, FileAccess.Write);
-                    await response.Content.CopyToAsync(fileStream);
-                }
+                    await DownloadUpdate(App.HttpClient, asset.BrowserDownloadUrl, downloadLocation);
 #endif
 
                 App.Logger.WriteLine(LOG_IDENT, $"Starting {version}...");
@@ -2011,6 +2028,8 @@ namespace Bloxstrap
                         _totalDownloadedBytes += bytesRead;
                         UpdateProgressBar();
                     }
+
+                    UpdateProgressBar(true);
 
                     string hash = MD5Hash.FromStream(fileStream);
 
