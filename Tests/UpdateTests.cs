@@ -42,6 +42,14 @@ namespace Roblob.Tests
         }
 
         [Test]
+        public void ReleaseNotes_OpenOurOwnPage()
+        {
+            byte[] data = File.ReadAllBytes(typeof(App).Assembly.Location);
+            Assert.That(data.AsSpan().IndexOf(Encoding.Unicode.GetBytes("wiki.fishstrap.app")), Is.EqualTo(-1));
+            Assert.That(App.ProjectDownloadLink, Is.EqualTo("https://github.com/silentfrums/roblob/releases"));
+        }
+
+        [Test]
         public async Task SlowDownload_OutlastsTheClientTimeout()
         {
             var (url, server) = Serve(8, 8, 300);

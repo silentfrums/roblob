@@ -732,7 +732,7 @@ namespace Bloxstrap
             {
 #pragma warning disable CS0162 // Unreachable code detected
                 if (OpenReleaseNotes)
-                    Utilities.ShellExecute($"https://wiki.fishstrap.app/patch-notes/v{currentVer.Replace(".", "-")}");
+                    Utilities.ShellExecute($"{App.ProjectDownloadLink}/latest");
 #pragma warning restore CS0162 // Unreachable code detected
             }
             else
