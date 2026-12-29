@@ -50,55 +50,77 @@ static class Program
         if (!first) return;
         double seconds = double.Parse(Arg(args, "--seconds") ?? "0");
         var live = new Dictionary<IntPtr, Overlay>();
-        var started = Stopwatch.StartNew(); var empty = Stopwatch.StartNew();
-        List<IntPtr> found = null; var scan = Stopwatch.StartNew();
-        var timer = new System.Windows.Forms.Timer { Interval = 100 };
-        void Quit() { foreach (var o in live.Values) o.Dispose(); live.Clear(); Application.Exit(); }
-        void Tick()
-        {
-            var now = File.GetLastWriteTimeUtc(themeFile);
-            if (now != themeTime) { themeTime = now; Overlay.Theme = StudioTheme.Load(themeFile); foreach (var o in live.Values) o.Repaint(); }
-            if (Overlay.Theme.Colors.Count == 0) { Quit(); return; }
-            // looking for Studio is the slow part, so only do it every 2 seconds
-            if (found == null || scan.ElapsedMilliseconds > 2000 || found.Any(h => !Native.IsWindow(h)))
-            { found = Native.StudioWindows(pid); if (found.Count > 0 || Native.StudioRunning(pid)) empty.Restart(); scan.Restart(); }
-            // panels that were dragged out are windows of their own
-            var floats = Native.FloatingPanels(found);
-            foreach (var h in found) if (!live.ContainsKey(h)) live[h] = new Overlay(h, false);
-            foreach (var h in floats) if (!live.ContainsKey(h)) live[h] = new Overlay(h, true);
-            foreach (var h in live.Keys.Where(h => !found.Contains(h) && !floats.Contains(h)).ToList()) { live[h].Dispose(); live.Remove(h); }
-            bool moving = false;
-            foreach (var o in live.Values) moving |= o.Follow();
-            timer.Interval = moving ? 15 : 100;
-            // close by itself once Studio is gone. A Studio that is still loading or on its start page counts as open
-            if (empty.Elapsed.TotalSeconds > 10 || (seconds > 0 && started.Elapsed.TotalSeconds > seconds))
-                Quit();
-        }
-        timer.Tick += (_, _) => Tick();
-        // Windows tells us the moment a Studio window moves, appears or goes away, so the layer sticks to it while it is dragged
+        var hooked = new Dictionary<int, IntPtr[]>();
+        var started = Stopwatch.StartNew(); var empty = Stopwatch.StartNew(); var scan = Stopwatch.StartNew();
+        List<IntPtr> found = null; bool quit = false;
+        using var ui = new Control(); _ = ui.Handle;
+        using var wake = new AutoResetEvent(false);
+
+        // this thread only keeps the layer on top, dont put slow stuff in heer
         Native.EventProc onEvent = (_, e, h, obj, child, _, _) =>
         {
             if (obj != 0 || child != 0) return;
-            // Studio just came to the front: put the layer back on top right away
-            if (e == 3) { foreach (var o in live.Values) o.Follow(); return; }
-            if (e == 0x800B) { if (live.TryGetValue(h, out var o)) o.Move(); }
-            else if (live.ContainsKey(h) || Native.IsFloatingPanel(h, found)) Tick();
+            if (e == 0x800B) { if (live.TryGetValue(h, out var o)) o.Stick(); return; }
+            foreach (var o in live.Values) o.Stick();
+            if (e != 3 && (live.ContainsKey(h) || Native.IsFloatingPanel(h, found))) wake.Set();
         };
-        var hooked = new Dictionary<int, IntPtr[]>();
-        timer.Tick += (_, _) =>
+
+        void Match(List<IntPtr> studios, List<IntPtr> floats)
         {
-            foreach (var h in found) { Native.GetWindowThreadProcessId(h, out int p); if (!hooked.ContainsKey(p)) hooked[p] = new[] { Native.SetWinEventHook(3, 3, IntPtr.Zero, onEvent, p, 0, 0), Native.SetWinEventHook(0x8001, 0x8003, IntPtr.Zero, onEvent, p, 0, 0), Native.SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, onEvent, p, 0, 0) }; }
-        };
-        // the moving gradient: 20 steps a second while Studio is in front, 8 otherwise, none when it is minimized
-        var moving2 = new System.Windows.Forms.Timer { Interval = 50 };
-        moving2.Tick += (_, _) =>
+            foreach (var h in studios.Concat(floats)) if (!live.ContainsKey(h)) live[h] = new Overlay(h, floats.Contains(h));
+            foreach (var h in live.Keys.Where(h => !studios.Contains(h) && !floats.Contains(h)).ToList()) { live[h].Dispose(); live.Remove(h); }
+            foreach (var h in studios)
+            {
+                Native.GetWindowThreadProcessId(h, out int p);
+                if (!hooked.ContainsKey(p)) hooked[p] = new[] { (3u, 3u), (0x8001u, 0x8004u), (0x800Bu, 0x800Bu) }.Select(x => Native.SetWinEventHook(x.Item1, x.Item2, IntPtr.Zero, onEvent, p, 0, 0)).ToArray();
+            }
+        }
+
+        int Look()
         {
-            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int front);
-            moving2.Interval = !live.Values.Any(o => o.Animated) ? 250 : hooked.ContainsKey(front) || args.Contains("--front") ? 50 : 125;
-            foreach (var o in live.Values) o.Animate();
-        };
-        timer.Start(); moving2.Start();
-        Application.Run();
+            var now = File.GetLastWriteTimeUtc(themeFile);
+            bool repaint = now != themeTime;
+            if (repaint) { themeTime = now; Overlay.Theme = StudioTheme.Load(themeFile); }
+            // looking for Studio is the slow part, so only do it every 2 seconds
+            if (found == null || scan.ElapsedMilliseconds > 2000 || found.Any(h => !Native.IsWindow(h)))
+            { found = Native.StudioWindows(pid); if (found.Count > 0 || Native.StudioRunning(pid)) empty.Restart(); scan.Restart(); }
+            // close by itself once Studio is gone. A Studio that is still loading or on its start page counts as open
+            if (Overlay.Theme.Colors.Count == 0 || empty.Elapsed.TotalSeconds > 10 || (seconds > 0 && started.Elapsed.TotalSeconds > seconds)) { quit = true; return 0; }
+            var floats = Native.FloatingPanels(found);
+            if (live.Count != found.Count + floats.Count || found.Concat(floats).Any(h => !live.ContainsKey(h))) ui.Invoke(() => Match(found, floats));
+            bool busy = false;
+            foreach (var o in live.Values) { if (repaint) o.Repaint(); busy |= o.Read(); }
+            return busy ? 15 : 100;
+        }
+
+        var painter = new Thread(() =>
+        {
+            long look = 0, paint = 0;
+            while (!quit)
+            {
+                bool woken = wake.WaitOne((int)Math.Clamp(Math.Min(look, paint) - Environment.TickCount64, 0, 100));
+                if (woken || Environment.TickCount64 >= look) look = Look() + Environment.TickCount64;
+                if (quit || Environment.TickCount64 < paint) continue;
+                // the moving gradient: 20 steps a second while Studio is in front, 8 otherwise, none when it is minimized
+                foreach (var o in live.Values) o.Animate();
+                paint = Environment.TickCount64 + (!live.Values.Any(o => o.Animated) ? 250 : InFront() || args.Contains("--front") ? 50 : 125);
+            }
+        }) { IsBackground = true };
+        bool InFront() { Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int p); return hooked.ContainsKey(p); }
+
+        Thread.CurrentThread.Priority = ThreadPriority.Highest;
+        painter.Start();
+        bool quick = false;
+        while (!quit)
+        {
+            Application.DoEvents();
+            foreach (var o in live.Values) o.Stick();
+            bool front = InFront();
+            if (front != quick) { quick = front; if (quick) Native.timeBeginPeriod(1); else Native.timeEndPeriod(1); }
+            Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, quick ? 1u : 50u, 0x4FF, 4);
+        }
+        painter.Join();
+        foreach (var o in live.Values) o.Dispose();
         foreach (var k in hooked.Values.SelectMany(x => x)) Native.UnhookWinEvent(k);
         GC.KeepAlive(onEvent);
     }
@@ -161,7 +183,7 @@ sealed class Canvas : IDisposable
 
 sealed class Overlay : NativeWindow, IDisposable
 {
-    readonly IntPtr studio; readonly bool floating; Canvas canvas; StudioThemeFrames frames; public static StudioTheme Theme; Layout drawn, waiting; readonly Stopwatch waited = new(); Point at; bool shown;
+    readonly IntPtr studio; readonly bool floating; Canvas canvas; StudioThemeFrames frames; public static StudioTheme Theme; Layout drawn, waiting; readonly Stopwatch waited = new(); Point at; volatile bool shown, ready;
     public Overlay(IntPtr h, bool isFloating)
     {
         studio = h; floating = isFloating;
@@ -169,19 +191,23 @@ sealed class Overlay : NativeWindow, IDisposable
         // Not owned by Studio's window: that would make both programs share one mouse and keyboard queue, and Studio feels slow
         CreateHandle(new CreateParams { Caption = "Studio red layer", Style = unchecked((int)0x80000000), ExStyle = 0x80000 | 0x20 | 0x8000000 | 0x80 });
     }
-    /// Only the position, so it is quick enough to run for every step of a drag.
-    public void Move()
+    /// Runs all the time while Studio is in front, so it only does cheap things.
+    public void Stick()
     {
-        if (!shown || Native.IsIconic(studio)) return;
+        if (!ready) return;
+        if (Native.IsIconic(studio)) { if (shown) { Native.ShowWindow(Handle, 0); shown = false; } return; }
         var r = Native.Inside(studio); var p = new Point(r.L, r.T);
-        if (p == at) return;
-        Native.SetWindowPos(Handle, IntPtr.Zero, p.X, p.Y, 0, 0, 0x10 | 0x1 | 0x4 | 0x4000); at = p;
+        // directly above Studio, so its menus, dialogs and floating windows stay on top of the layer
+        var above = Native.GetWindow(studio, 3);
+        if (above == Handle && p == at && shown) return;
+        if (above != IntPtr.Zero && (Native.GetWindowLong(above, -20) & 8) != 0) above = IntPtr.Zero;
+        uint f = 0x10 | 0x1 | 0x8 | 0x200 | 0x400 | (shown ? 0u : 0x40u) | (p == at ? 0x2u : 0u) | (above == Handle ? 0x4u : 0u);
+        Native.SetWindowPos(Handle, above == Handle ? IntPtr.Zero : above, p.X, p.Y, 0, 0, f); at = p; shown = true;
     }
-    public bool Follow()
+    public bool Read()
     {
-        if (Native.IsIconic(studio)) { if (shown) { Native.ShowWindow(Handle, 0); shown = false; } return false; }
-        var r = Native.Inside(studio); var p = new Point(r.L, r.T);
-        var l = Layout.Read(studio, floating); bool busy = p != at, draw = drawn == null || l.Size != drawn.Size;
+        if (Native.IsIconic(studio)) return false;
+        var l = Layout.Read(studio, floating); bool busy = false, draw = drawn == null || l.Size != drawn.Size;
         if (!draw && l.Key != drawn.Key)
         {
             // Studio rebuilds panels in steps: wait until the new arrangement holds still, so half-built ones never show
@@ -189,16 +215,7 @@ sealed class Overlay : NativeWindow, IDisposable
             draw = waited.ElapsedMilliseconds >= (l.Open.Count == 0 && drawn.Open.Count > 0 ? 600 : 45); busy = true;
         }
         else if (!draw) waiting = null;
-        if (draw) { frames = new StudioThemeFrames(l.Shape, Theme); at = p; Show(); Native.CutOut(Handle, l); drawn = l; waiting = null; busy = true; }
-        // directly above Studio, so its menus, dialogs and floating windows stay on top of the layer
-        var above = Native.GetWindow(studio, 3);
-        if (above != Handle || p != at || !shown)
-        {
-            if (above != IntPtr.Zero && (Native.GetWindowLong(above, -20) & 8) != 0) above = IntPtr.Zero;
-            // no activation, keep size, show, don't wait for Studio if it is busy
-            uint f = 0x10 | 0x1 | 0x40 | 0x4000 | (above == Handle ? 0x4u : 0u);
-            Native.SetWindowPos(Handle, above == Handle ? IntPtr.Zero : above, p.X, p.Y, 0, 0, f); at = p; shown = true;
-        }
+        if (draw) { frames = new StudioThemeFrames(l.Shape, Theme); Show(); Native.CutOut(Handle, l); drawn = l; waiting = null; busy = true; ready = true; }
         return busy;
     }
     public bool Animated => shown && frames != null && frames.Animated;
@@ -208,8 +225,8 @@ sealed class Overlay : NativeWindow, IDisposable
     {
         if (canvas == null || canvas.Width != frames.Width || canvas.Height != frames.Height) { canvas?.Dispose(); canvas = new Canvas(frames.Width, frames.Height); }
         // the clock and the screen position are shared, so dragged-out panels match the main window
-        frames.Compose(Environment.TickCount64 / 1000.0, at.X, Screen.PrimaryScreen.Bounds.Width);
-        canvas.Draw(frames); Native.Push(Handle, canvas, at);
+        frames.Compose(Environment.TickCount64 / 1000.0, Native.Inside(studio).L, Screen.PrimaryScreen.Bounds.Width);
+        canvas.Draw(frames); Native.Push(Handle, canvas);
     }
     public void Dispose() { DestroyHandle(); canvas?.Dispose(); canvas = null; }
 }
@@ -218,6 +235,9 @@ static class Native
 {
     public static string ProcessName = "RobloxStudioBeta";
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint MsgWaitForMultipleObjectsEx(uint n, IntPtr handles, uint ms, uint mask, uint flags);
+    [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     public struct RECT { public int L, T, R, B; }
     public delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -243,7 +263,7 @@ static class Native
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point p, ref Size s, IntPtr src, ref Point sp, int key, ref BLEND b, int f);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, IntPtr p, ref Size s, IntPtr src, ref Point sp, int key, ref BLEND b, int f);
 
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
@@ -314,9 +334,9 @@ static class Native
         return (dc, b, SelectObject(dc, b), bits);
     }
     public static void FreeCanvas(IntPtr dc, IntPtr bitmap, IntPtr old) { SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); }
-    public static void Push(IntPtr h, Canvas c, Point at)
+    public static void Push(IntPtr h, Canvas c)
     {
         var size = new Size(c.Width, c.Height); var zero = Point.Empty; var bl = new BLEND { Alpha = 255, Format = 1 };
-        UpdateLayeredWindow(h, IntPtr.Zero, ref at, ref size, c.Dc, ref zero, 0, ref bl, 2);
+        UpdateLayeredWindow(h, IntPtr.Zero, IntPtr.Zero, ref size, c.Dc, ref zero, 0, ref bl, 2);
     }
 }

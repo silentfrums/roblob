@@ -30,6 +30,42 @@ namespace Bloxstrap.Utility
             }
         }
 
+        // only for people who already have it, returns if it was open
+        internal static bool Replace()
+        {
+            if (!Installed)
+                return false;
+
+            bool open = false;
+
+            foreach (var process in Process.GetProcessesByName("StudioRedLayer"))
+            {
+                if (!String.Equals(process.MainModule?.FileName, Paths.StudioLayer, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                process.Kill();
+                process.WaitForExit(2000);
+                open = true;
+            }
+
+            Install();
+            return open;
+        }
+
+        public static void Update()
+        {
+            try
+            {
+                if (Replace())
+                    Bootstrapper.StartStudioLayer(Paths.StudioLayer);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("StudioLayer::Update", "Couldn't update the layer");
+                App.Logger.WriteException("StudioLayer::Update", ex);
+            }
+        }
+
         // puts studio back to its normal look
         public static void Remove()
         {

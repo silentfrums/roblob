@@ -723,6 +723,8 @@ namespace Bloxstrap
                 App.FastFlags.Save();
                 App.State.Save();
                 App.RobloxState.Save();
+
+                StudioLayer.Update();
             }
 
             if (currentVer is null)

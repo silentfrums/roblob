@@ -45,6 +45,30 @@ namespace Roblob.Tests
         }
 
         [Test]
+        public void StudioLayer_GetsReplacedByUpdates()
+        {
+            Assert.That(StudioLayer.Replace(), Is.False);
+            Assert.That(StudioLayer.Installed, Is.False);
+
+            StudioLayer.Install();
+            string dir = Path.GetDirectoryName(Paths.StudioLayer)!;
+            string dll = Path.Combine(dir, "StudioRedLayer.dll");
+            byte[] good = File.ReadAllBytes(dll);
+            string theme = "{\"Colors\":[\"blue\"]}";
+            File.WriteAllText(Paths.StudioThemeActive, theme);
+
+            using var run = Process.Start(new ProcessStartInfo(Paths.StudioLayer, "--process RoblobNoSuchThing2") { WorkingDirectory = dir })!;
+            Assert.That(run.WaitForExit(1500), Is.False);
+            Assert.That(StudioLayer.Replace(), Is.True);
+            Assert.That(run.HasExited, Is.True);
+
+            File.WriteAllText(dll, "old");
+            Assert.That(StudioLayer.Replace(), Is.False);
+            Assert.That(File.ReadAllBytes(dll), Is.EqualTo(good));
+            Assert.That(File.ReadAllText(Paths.StudioThemeActive), Is.EqualTo(theme));
+        }
+
+        [Test]
         public void Build_HasNoPcOrUserName()
         {
             foreach (string file in new[] { typeof(App).Assembly.Location, typeof(Wpf.Ui.Controls.JellyBorder).Assembly.Location })
